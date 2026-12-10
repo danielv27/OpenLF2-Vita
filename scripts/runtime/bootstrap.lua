@@ -135,8 +135,15 @@ local function render(input)
     local context = {}
     -- What the frame has drawn that translated text must be able to restore (see i18n.paint_baked).
     local scene = {}
+    -- Widescreen (OpenLF2 extension): screens keep drawing in the classic 794x550 coordinates, and the frame shows
+    -- only rows top .. top + height of them. Set before the screen's viewport() call; every position is shifted here.
+    local crop_top, crop_height, crop_left, crop_width = 0, nil, 0, nil
+    -- `left`/`width` (optional) also keep only columns left .. left + width.
+    function context.crop(top, height, left, width)
+        crop_top, crop_height, crop_left, crop_width = top or 0, height, left or 0, width
+    end
     function context.viewport(w, h, r, g, b)
-        command(FrameOpcode.viewport, w, h, r, g, b)
+        command(FrameOpcode.viewport, crop_width or w, crop_height or h, r, g, b)
         scene.red, scene.green, scene.blue = r, g, b
     end
     function context.sprite(resource, source, x, y, keyed, mirrored, flipped, tint, scale_x, translate_x)
@@ -147,24 +154,31 @@ local function render(input)
         if solo then
             local keep = solo.keep
             if keep then
-                command(FrameOpcode.sprite, resource, keep[1], keep[2], keep[3], keep[4], x + keep[1] - source[1],
-                    y + keep[2] - source[2], not not keyed, false, false, tint or 0xffffff, 1, 0)
+                command(FrameOpcode.sprite, resource, keep[1], keep[2], keep[3], keep[4], x + keep[1] - source[1] - crop_left,
+                    y + keep[2] - source[2] - crop_top, not not keyed, false, false, tint or 0xffffff, 1, 0)
             end
         else
-            command(FrameOpcode.sprite, resource, source[1], source[2], source[3], source[4], x, y,
+            command(FrameOpcode.sprite, resource, source[1], source[2], source[3], source[4], x - crop_left, y - crop_top,
                 not not keyed, not not mirrored, not not flipped, tint or 0xffffff, scale_x or 1, translate_x or 0)
         end
         if translated then i18n.paint_baked(context, scene, resource, source, x, y, keyed) end
     end
     function context.world_sprite(resource, source, x, y, mirrored, ground_y, azimuth, elevation, character, casts_shadow, shadow_blur, shadow_opacity)
-        command(FrameOpcode.world_sprite, resource, source[1], source[2], source[3], source[4], x, y,
+        command(FrameOpcode.world_sprite, resource, source[1], source[2], source[3], source[4], x - crop_left, y - crop_top,
             true, not not mirrored, false, 0xffffff, 1, 0,
-            ground_y, azimuth, elevation, not not character, not not casts_shadow, shadow_blur or 2, shadow_opacity or 0.275)
+            ground_y - crop_top, azimuth, elevation, not not character, not not casts_shadow, shadow_blur or 2, shadow_opacity or 0.275)
     end
-    function context.fill(x, y, w, h, r, g, b, alpha) command(FrameOpcode.fill, x, y, w, h, r, g, b, alpha or 255) end
+    function context.fill(x, y, w, h, r, g, b, alpha) command(FrameOpcode.fill, x - crop_left, y - crop_top, w, h, r, g, b, alpha or 255) end
     function context.overlay(active) command(FrameOpcode.overlay, active) end
-    function context.render_area(x, y, w, h) command(FrameOpcode.render_area, x, y, w, h) end
-    function context.clip(x, y, w, h) command(FrameOpcode.clip, x ~= nil, x or 0, y or 0, w or 0, h or 0) end
+    function context.render_area(x, y, w, h) command(FrameOpcode.render_area, x - crop_left, y - crop_top, w, h) end
+    function context.clip(x, y, w, h)
+        if x == nil then return command(FrameOpcode.clip, false, 0, 0, 0, 0) end
+        -- A crop can move the area past the frame's top or left edge: keep only the part inside.
+        local cx, cy, cw, ch = x - crop_left, (y or 0) - crop_top, w or 0, h or 0
+        if cx < 0 then cw, cx = cw + cx, 0 end
+        if cy < 0 then ch, cy = ch + cy, 0 end
+        command(FrameOpcode.clip, true, cx, cy, math.max(1, cw), math.max(1, ch))
+    end
     function context.sound(resource, volume, pan) command(FrameOpcode.sound, resource, volume, pan) end
     function context.rumble(kind, index, strength)
         command(FrameOpcode.rumble, RumbleTarget[kind] or INVALID_ENUM, index, strength)
@@ -198,7 +212,7 @@ local function render(input)
         else
             groups = groups + 1
             assert(groups <= MAX_MOTION_GROUPS, "frame motion group limit exceeded")
-            append(FrameOpcode.motion_begin, id, x, y)
+            append(FrameOpcode.motion_begin, id, x - crop_left, y - crop_top)
             grouped = true
         end
     end
@@ -213,13 +227,13 @@ local function render(input)
     end
     -- TrueType text (see i18n): `outline` and `background` are 0xRRGGBB or nil for none.
     function context.text(text, x, y, align, size, color, outline, background, antialias)
-        command(FrameOpcode.text, text, x, y, TextAlign[align] or INVALID_ENUM, size, color, outline or -1,
+        command(FrameOpcode.text, text, x - crop_left, y - crop_top, TextAlign[align] or INVALID_ENUM, size, color, outline or -1,
             background or -1, not not antialias)
     end
     function context.image(resource, x, y, keyed)
         local translated = i18n.active()
         if not (translated and i18n.solo(resource, nil)) then
-            command(FrameOpcode.sprite, resource, 0, 0, 0, 0, x, y, not not keyed, false, false, 0xffffff, 1, 0)
+            command(FrameOpcode.sprite, resource, 0, 0, 0, 0, x - crop_left, y - crop_top, not not keyed, false, false, 0xffffff, 1, 0)
         end
         if translated then
             if resource:find("^pe/menu_back") then scene.backdrop, scene.backdrop_x, scene.backdrop_y = resource, x, y end

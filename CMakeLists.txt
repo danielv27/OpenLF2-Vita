@@ -430,6 +430,7 @@ elseif(OPENLF2_DEPENDENCY_PROVIDER STREQUAL "vita")
         message(FATAL_ERROR "Vita build requires a staged OPENLF2_VITA_CA_BUNDLE")
     endif()
     target_link_libraries(openlf2 PRIVATE PkgConfig::OPENLF2_MPG123 PkgConfig::OPENLF2_MBEDTLS)
+    target_link_options(openlf2 PRIVATE "-Wl,-T,${CMAKE_CURRENT_SOURCE_DIR}/dist/vita/sce-data-gap.ld")
     include("${VITASDK}/share/vita.cmake")
     vita_create_self(eboot.bin openlf2)
     file(GLOB_RECURSE openlf2_vita_scripts CONFIGURE_DEPENDS
@@ -444,7 +445,14 @@ elseif(OPENLF2_DEPENDENCY_PROVIDER STREQUAL "vita")
         list(APPEND openlf2_vita_files "${license_file}" "licenses/${license_name}")
     endforeach()
     list(APPEND openlf2_vita_files "${OPENLF2_VITA_CA_BUNDLE}" "certs/ca-certificates.crt")
-    if(openlf2_icons AND EXISTS "${openlf2_icons}/vita/icon0.png")
+    # The bubble and LiveArea: dist/vita/livearea (8-bit palette PNGs, as the system needs).
+    set(openlf2_livearea "${CMAKE_CURRENT_SOURCE_DIR}/dist/vita/livearea")
+    if(EXISTS "${openlf2_livearea}/icon0.png")
+        list(APPEND openlf2_vita_files "${openlf2_livearea}/icon0.png" "sce_sys/icon0.png"
+            "${openlf2_livearea}/bg.png" "sce_sys/livearea/contents/bg.png"
+            "${openlf2_livearea}/startup.png" "sce_sys/livearea/contents/startup.png"
+            "${openlf2_livearea}/template.xml" "sce_sys/livearea/contents/template.xml")
+    elseif(openlf2_icons AND EXISTS "${openlf2_icons}/vita/icon0.png")
         list(APPEND openlf2_vita_files "${openlf2_icons}/vita/icon0.png" "sce_sys/icon0.png")
     endif()
     vita_create_vpk(openlf2.vpk OLF200001 eboot.bin VERSION 01.02 NAME "OpenLF2"

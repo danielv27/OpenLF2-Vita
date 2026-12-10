@@ -82,7 +82,11 @@ end
 
 -- The translation of `text`, with string.format applied when arguments follow. An entry that is "" only
 -- erases baked bitmap text (see paint_baked); for script text it counts as no translation.
+-- Texts a host replaces in every language (the PS Vita names its buttons instead of the keyboard's keys).
+local swaps = {}
+function i18n.swap(text, replacement) swaps[text] = replacement end
 function i18n.tr(text, ...)
+    text = swaps[text] or text
     local translated = i18n.active() and strings[text]
     if not translated or translated == "" then
         translated = text
@@ -265,6 +269,62 @@ end
 -- so a black region is covered by redrawing that picture; any other background by a fill of its color.
 -- `scene` is what the frame has drawn so far (viewport color, backdrop). Called for each sprite while a
 -- language is active.
+-- An override's text may name button icons as {cross}, {circle}, {square} or {triangle} (the PS Vita's): each is drawn
+-- as the icon picture at the text's size.
+local icon_sizes = {14, 16, 18, 20, 22, 26}
+local function icon_size(size)
+    local wanted, best = size * 1.15, icon_sizes[1]
+    for _, candidate in ipairs(icon_sizes) do
+        if math.abs(candidate - wanted) < math.abs(best - wanted) then best = candidate end
+    end
+    return best
+end
+-- Text beside an icon is measured with DejaVu Sans's own advance widths (printable ASCII, in em, from
+-- fonts/dejavu_sans.ttf): the general estimate is close enough for wrapping but leaves visible gaps around an icon.
+local ascii_em = {0.318,0.401,0.46,0.838,0.636,0.95,0.78,0.275,0.39,0.39,0.5,0.838,0.318,0.361,0.318,0.337,0.636,0.636,0.636,0.636,0.636,0.636,0.636,0.636,0.636,0.636,0.337,0.337,0.838,0.838,0.838,0.531,1,0.684,0.686,0.698,0.77,0.632,0.575,0.775,0.752,0.295,0.295,0.656,0.557,0.863,0.748,0.787,0.603,0.787,0.695,0.635,0.611,0.732,0.684,0.989,0.685,0.611,0.685,0.39,0.337,0.39,0.838,0.5,0.5,0.613,0.635,0.55,0.635,0.615,0.352,0.635,0.634,0.278,0.278,0.579,0.278,0.974,0.634,0.612,0.635,0.635,0.411,0.521,0.392,0.634,0.592,0.818,0.592,0.592,0.525,0.636,0.337,0.636,0.838}
+local function exact_width(text, size)
+    local width = 0
+    for character in text:gmatch("[\1-\127\194-\244][\128-\191]*") do
+        local code = character:byte(1)
+        width = width + ((#character == 1 and ascii_em[code - 31]) or em(character)) * size
+    end
+    return width
+end
+local icon_padding = 1
+local function rich_width(text, size)
+    local plain, icons = text:gsub("{%a+}", "")
+    return exact_width(plain, size) + icons * (icon_size(size) + 2 * icon_padding)
+end
+local function draw_rich(context, text, x, y, align, size, color, outline)
+    local total = rich_width(text, size)
+    if align == "center" then x = x - total / 2 elseif align == "right" then x = x - total end
+    x = math.floor(x)
+    local position = 1
+    while position <= #text do
+        local first, last, name = text:find("{(%a+)}", position)
+        local chunk = text:sub(position, (first or #text + 1) - 1)
+        -- Spaces are stepped over rather than drawn: the host trims them from a text's edges.
+        local before, words, after = chunk:match("^( *)(.-)( *)$")
+        x = x + exact_width(before, size)
+        if words ~= "" then
+            x = x + exact_width(words, size)
+            -- Text leading into an icon ends against it, so its gap is measured by the host's own drawing.
+            if position == 1 and first then
+                context.text(words, math.floor(x + 0.5), y, "right", size, color, outline, nil, antialias)
+            else
+                context.text(words, math.floor(x - exact_width(words, size) + 0.5), y, "left", size, color, outline, nil, antialias)
+            end
+        end
+        x = x + exact_width(after, size)
+        if not first then break end
+        local px = icon_size(size)
+        context.image("mods/base/vita/" .. name .. "_" .. px .. ".png", math.floor(x + icon_padding + 0.5),
+            y + math.floor((size * 1.2 - px) / 2), false)
+        x = x + px + 2 * icon_padding
+        position = last + 1
+    end
+end
+
 function i18n.paint_baked(context, scene, resource, source, x, y, keyed)
     baked = baked or require("base/i18n/baked")
     local regions = baked[resource]
@@ -300,12 +360,12 @@ function i18n.paint_baked(context, scene, resource, source, x, y, keyed)
             end
             if region.box then boxes[#boxes + 1] = region.box end
             if text ~= "" then
-                local scale = over and math.min(1, (over.room or region.room) / i18n.width(text, region.size))
+                local scale = over and math.min(1, (over.room or region.room) / rich_width(text, region.size))
                     or region.group and math.min(fit(region, text), group_scale(resource, regions, region)) or fit(region, text)
                 local size = math.max(8, math.floor(region.size * scale))
                 local align, anchor = over and over.align or region.align, over and over.tx or region.tx
                 -- Centered text that would pass the left edge of the sheet starts at that edge instead.
-                if align == "center" and anchor - i18n.width(text, size) / 2 < left then align, anchor = "left", left end
+                if align == "center" and anchor - rich_width(text, size) / 2 < left then align, anchor = "left", left end
                 texts[#texts + 1] = {text, anchor + dx, region.ty + (shift or 0) + dy + math.floor((region.size - size) * 0.6), align, size,
                     region.color, region.outline}
             end
@@ -315,6 +375,9 @@ function i18n.paint_baked(context, scene, resource, source, x, y, keyed)
     for _, box in ipairs(boxes) do
         context.fill(box[1] + dx, box[2] + dy, box[3], box[4], channel(box[5], 65536), channel(box[5], 256), channel(box[5], 1))
     end
-    for _, t in ipairs(texts) do context.text(t[1], t[2], t[3], t[4], t[5], t[6], t[7], nil, antialias) end
+    for _, t in ipairs(texts) do
+        if t[1]:find("{%a+}") then draw_rich(context, t[1], t[2], t[3], t[4], t[5], t[6], t[7])
+        else context.text(t[1], t[2], t[3], t[4], t[5], t[6], t[7], nil, antialias) end
+    end
 end
 return i18n

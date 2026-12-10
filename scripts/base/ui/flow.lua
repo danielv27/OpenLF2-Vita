@@ -19,7 +19,10 @@ local user_options = require("base/game/options")
 local touch_gamepad = require("base/ui/touch_gamepad")
 local quit_dialog = require("base/ui/quit_dialog")
 local flow = {}
+-- The PS Vita front end (base/ui/vita_home) stands in for the launch screen and the title.
+local vita_front = false
 local function screen_module(name)
+    if name == "launch" and vita_front then return require("base/ui/vita_home") end
     if name == "characters" then return require("base/ui/character_select") end
     if name == "backgrounds" then return require("base/ui/background_preview") end
     if name == "match" then return require("base/ui/match_screen") end
@@ -47,16 +50,40 @@ end
 local function screen_state(state)
     return state[state.active]
 end
+-- Widescreen (OpenLF2 extension): the classic 794x550 picture is cropped to 794x450, the shape of a 16:9 screen, so
+-- it fills the display with no bars. Each screen names the band of rows it keeps; the match keeps the battlefield
+-- (rows 128-550) and a slim status strip above it.
+local widescreen_height = 450
+-- false: the screen needs its full height and keeps the classic picture (character selection's art has black edges, so
+-- its bars do not show).
+local widescreen_tops = {match = 78, characters = false}
+-- The match keeps rows 78-524 (its status strip and the battlefield without the bottom text line) and, for the same
+-- 16:9 shape, columns 3-790.
+local widescreen_bands = {match = {height = 446, left = 3, width = 787}}
+local function widescreen_top(state)
+    if vita_front and state.active == "launch" then return nil end -- drawn at the handheld's own size
+    if not user_options.current().widescreen then return nil end
+    local top = widescreen_tops[state.active]
+    if top == false then return nil end
+    return top or 50
+end
 local function can_drop_replay(state)
     return not state.session and not state.quit_dialog and (state.active == "title"
         or (state.active == "launch" and state.launch.page == "menu"))
 end
 function flow.create(options)
     local settings = controls.load(options.default_controller)
+    if options.widescreen then user_options.prefer_widescreen() end
+    vita_front = options.vita == true
+    if vita_front then
+        user_options.use_vita()
+        require("base/ui/vita_home").install()
+    end
     -- OpenLF2's own options (base/game/options), e.g. the unlocked characters.
     user_options.start()
     local state = {active = "launch", title = title.create(options), options = options,
-        launch = require("base/ui/launch").create({menu_seed = options.menu_seed, problem = settings.problem}),
+        launch = (vita_front and require("base/ui/vita_home") or require("base/ui/launch")).create({menu_seed = options.menu_seed,
+            problem = settings.problem}),
         pointer_x = 0, pointer_y = 0, previous_button = false, volume_frames = 0,
         touch_gamepad = touch_gamepad.create(user_options.current().gamepad, user_options.current().digipad), mouse_touch = false,
         -- Optional mouse input can stand in for touch while testing the on-screen gamepad.
@@ -175,6 +202,10 @@ local function route(state, input, context)
         music.play("bgm/main.wma")
     elseif requested == "launch" then
         state.active = "launch"
+        -- Back from the title: the launch screen still shows its Game Start page.
+        state.launch.page = "menu"
+        state.wait_release = true
+        if vita_front then music.play("bgm/main.wma") end
         state.session = nil
         controls.replace_names(nil)
     elseif requested == "versus" or requested == "stage" or requested == "battle" then
@@ -283,7 +314,11 @@ function flow.draw(state, context)
     -- like the filter above.
     context.fullscreen(shown_options.fullscreen)
     context.smooth_motion(shown_options.smooth_motion)
-    if state.active == "match" and shown_options.battlefield_layout == "expand" then
+    state.crop_top = widescreen_top(state)
+    local band = state.crop_top and (widescreen_bands[state.active] or {height = widescreen_height}) or nil
+    state.crop_left, state.crop_height = band and band.left or 0, band and band.height or nil
+    if band then context.crop(state.crop_top, band.height, band.left, band.width) end
+    if state.active == "match" and shown_options.battlefield_layout == "expand" and not state.crop_top then
         screen_module(state.active).draw(screen_state(state), context, state.window_bounds)
     else
         screen_module(state.active).draw(screen_state(state), context)
@@ -295,6 +330,14 @@ function flow.draw(state, context)
         touch_gamepad.draw(state.touch_gamepad, context)
     end
     local status = recording.status_text()
+    if vita_front and state.active == "launch" then
+        -- The Vita home draws at 960x544: the classic status line would land in its hint bar.
+        if shown_options.show_fps and state.fps then
+            context.text("FPS " .. state.fps, 940, 12, "right", 14, 0x8e9ab8, nil, nil, true)
+        end
+        if state.quit_dialog then quit_dialog.draw(state.quit_dialog, context) end
+        return
+    end
     if status then font.gdi(context, i18n.clip(status, 128), 3, 0x213, recording.status_color())
     elseif state.volume_text then font.gdi(context, state.volume_text, 3, 0x213, 0x00ff00) end
     -- Show FPS (OpenLF2 extension): centered on the statusbar line so it never overlaps the
@@ -302,6 +345,22 @@ function flow.draw(state, context)
     if shown_options.show_fps and state.fps then
         local fps_text = "FPS: " .. state.fps .. (state.display_fps and " / " .. state.display_fps or "")
         font.gdi(context, fps_text, math.floor((constants.screen.width - font.gdi_width(fps_text)) / 2), 0x213)
+    end
+    if vita_front and state.active == "match" and state.match.view and state.match.view.paused then
+        -- What the buttons do while paused, along the bottom of the picture (in the match's own coordinates).
+        local ui = require("base/ui/vita_ui")
+        local bottom = state.crop_top and state.crop_top + state.crop_height or constants.screen.height
+        local y = bottom - 30
+        ui.fill(context, 0, y, constants.screen.width, 30, 0x05070e)
+        local x = constants.screen.width - 16
+        for _, hint in ipairs({{"start", "Resume"}, {"select", "Quit to menu"}}) do
+            local width = ui.text_width(hint[2], 14)
+            x = x - width
+            ui.text(context, hint[2], x, y + 7, 14, ui.colors.text)
+            x = x - 6 - ui.glyph_width(hint[1], 26)
+            ui.glyph(context, hint[1], x, y + 2, 26)
+            x = x - 22
+        end
     end
     if state.quit_dialog then quit_dialog.draw(state.quit_dialog, context) end
 end
@@ -327,6 +386,20 @@ end
 -- and `click`, a fresh press of the left button.
 function flow.update(state, raw, context)
     local input = controls.read(controls.current(), raw)
+    -- Under a widescreen crop the host reports positions in the cropped picture; screens work in classic rows.
+    local crop_top = state.crop_top
+    if crop_top then
+        local crop_left = state.crop_left or 0
+        if input.pointer_y and input.pointer_y >= 0 then
+            input.pointer_y = input.pointer_y + crop_top
+            if input.pointer_x then input.pointer_x = input.pointer_x + crop_left end
+        end
+        for _, touch in ipairs(input.touches or {}) do touch.x, touch.y = touch.x + crop_left, touch.y + crop_top end
+        if input.screen then
+            input.screen = {left = input.screen.left, top = input.screen.top + crop_top,
+                right = input.screen.right, bottom = input.screen.bottom + crop_top}
+        end
+    end
     i18n.host(input.filters and input.filters.text)
     -- Alt+Enter, from any screen: the fullscreen option flips (and is saved like the options page does).
     if input.toggle_fullscreen and input.filters and input.filters.window then
@@ -411,6 +484,8 @@ function flow.update(state, raw, context)
     end
     local joining_cli = state.network_cli and state.active == "network"
     if input.pointer_x and input.pointer_x >= 0 and input.pointer_y >= 0 then
+        -- The menus draw the cursor sprite only once a pointer has moved: a Vita has none.
+        if input.pointer_x ~= state.pointer_x or input.pointer_y ~= state.pointer_y then controls.pointer_seen = true end
         state.pointer_x, state.pointer_y = input.pointer_x, input.pointer_y
     end
     input.pointer_x, input.pointer_y = state.pointer_x, state.pointer_y
@@ -454,6 +529,12 @@ function flow.update(state, raw, context)
             -- pointer button until it is released.
             state.quit_dialog, state.wait_release, state.swallow_pointer, closed_now = nil, true, true, true
         end
+    elseif vita_front and state.active == "match" and state.match.view and state.match.view.paused then
+        -- The Vita has no F4 (or Escape): while paused, Select leaves the fight (it is fast-forward otherwise).
+        local select_down = input.gamepad.k == true
+        if select_down and not state.select_held then state.pending_leave = 3 end
+        state.select_held = select_down
+        input.functions = input.functions:gsub("5", "")
     elseif escape_pressed and escape_free(state) then
         state.quit_dialog = quit_dialog.create(state.active == "match" and "leave" or "exit")
     end
@@ -465,6 +546,11 @@ function flow.update(state, raw, context)
         if input.button then input.button, input.click = false, false else state.swallow_pointer = nil end
     end
     if not state.quit_dialog and not closed_now then route(state, input, context) end
+    if vita_front and state.active == "title" then
+        -- Every way back to the title (a game's end, the character menu's back) lands on the Vita home.
+        state.active = "launch"
+        require("base/ui/vita_home").reenter(state.launch)
+    end
     if joining_cli then
         if state.network.session.error then error(state.network.session.error) end
         -- CLI traces start at the title; the handshake consumes no trace frames.

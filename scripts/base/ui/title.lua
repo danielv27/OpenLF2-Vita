@@ -53,6 +53,10 @@ function title.update(state, held, context)
     if input:find("c", 1, true) then
         if state.selection < constants.title_entries.quit then sounds.direct(state, "ok") end
         context.action(destinations[state.selection + 1])
+    elseif input == "b" then
+        -- Jump goes back to the launch menu, where Options and Control Settings are (OpenLF2 extension).
+        sounds.direct(state, "cancel")
+        context.action("launch")
     end
     for _, sound in ipairs(sounds.flush(state)) do context.sound(sound.resource, sound.volume, sound.pan) end
     -- The key list counts down while shown; a click on the menu area shows it for 450 frames.
@@ -84,7 +88,9 @@ function title.draw(state, context)
             end
         end
     end
-    context.image("pe/lf2_cursor", math.min(state.pointer_x, 0x307), math.min(state.pointer_y + 2, 0x217), true)
+    if controls.pointer_seen then
+        context.image("pe/lf2_cursor", math.min(state.pointer_x, 0x307), math.min(state.pointer_y + 2, 0x217), true)
+    end
 end
 function title.describe(state)
     return string.format("selection=%d key_list=%d", state.selection, state.key_list)

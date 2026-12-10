@@ -10,12 +10,27 @@ local function canonical(path)
     assert(path:match("^[a-z0-9_./-]+$"), "unsupported original resource path")
     return path
 end
-local function decode(source)
+-- With `header_only`, decodes in 4 KiB steps and stops once the <bmp_begin>..<bmp_end> header is
+-- complete: the fighter list needs only that, and decoding every fighter whole takes seconds where
+-- LuaJIT runs without its compiler, as on the Vita.
+local function decode(source, header_only)
     assert(#source >= 123, "truncated character data")
     local key = "SiuHungIsAGoodBearBecauseHeIsVeryGood"
-    local result = {}
-    for position = 124, #source do
-        result[#result + 1] = string.char((source:byte(position) - key:byte((position - 1) % #key + 1)) % 256)
+    local byte, char, key_length = string.byte, string.char, #key
+    local result, count = {}, 0
+    local position, finish = 124, #source
+    while position <= finish do
+        local last = header_only and math.min(finish, position + 4095) or finish
+        for index = position, last do
+            count = count + 1
+            result[count] = char((byte(source, index) - byte(key, (index - 1) % key_length + 1)) % 256)
+        end
+        position = last + 1
+        if header_only and position <= finish then
+            local text = table.concat(result)
+            if text:find("<bmp_begin>.-<bmp_end>") then return text end
+            result, count = {text}, 1
+        end
     end
     return table.concat(result)
 end
@@ -35,7 +50,7 @@ function catalog.load()
             do
                 path = canonical(path)
                 local data = engine.read_resource(path)
-                if path:sub(-4) == ".dat" then data = decode(data) end
+                if path:sub(-4) == ".dat" then data = decode(data, true) end
                 local header = assert(data:match("<bmp_begin>(.-)<bmp_end>"), "missing character header: " .. path)
                 local name = assert(header:match("name:%s*(%S+)"), "missing character name: " .. path)
                 local portrait = assert(header:match("head:%s*(%S+)"), "missing portrait: " .. path)
