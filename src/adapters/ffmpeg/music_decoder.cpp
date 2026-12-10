@@ -107,8 +107,20 @@ public:
             return ffmpeg_error("open", code);
         }
         format_.reset(format);
-        if (const int code = avformat_find_stream_info(format_.get(), nullptr); code < 0) {
-            return ffmpeg_error("stream info", code);
+        // The game's WMA music names its codec, rate and channels in the ASF header. Probing the stream as well decodes
+        // ahead and costs about 25 s per track on the PS Vita, so it is done only when the header left something out.
+        bool described = false;
+        for (unsigned index = 0; index < format_->nb_streams; ++index) {
+            const AVCodecParameters* parameters = format_->streams[index]->codecpar;
+            if (parameters->codec_type == AVMEDIA_TYPE_AUDIO && parameters->codec_id != AV_CODEC_ID_NONE
+                && parameters->sample_rate > 0 && parameters->ch_layout.nb_channels > 0) {
+                described = true;
+            }
+        }
+        if (!described) {
+            if (const int code = avformat_find_stream_info(format_.get(), nullptr); code < 0) {
+                return ffmpeg_error("stream info", code);
+            }
         }
         const AVCodec* codec = nullptr;
         stream_ = av_find_best_stream(format_.get(), AVMEDIA_TYPE_AUDIO, -1, -1, &codec, 0);

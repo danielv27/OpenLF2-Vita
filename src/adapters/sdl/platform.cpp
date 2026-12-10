@@ -12,6 +12,9 @@
 #include "window_icon.hpp" // generated from the SVG icon by tools/icons/make_icons.py
 #endif
 #include <algorithm>
+#include <atomic>
+#include <cassert>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -20,6 +23,7 @@
 #include <mutex>
 #include <utility>
 #include <map>
+#include <optional>
 #include <set>
 #include <vector>
 #include <SDL3/SDL.h>
@@ -173,10 +177,83 @@ constexpr bool desktop_window = false;
 #else
 constexpr bool desktop_window = true;
 #endif
+// Opens music tracks (archive read and decoder setup) on a short-lived thread, so a slow
+// open never holds up the game loop: the track starts once it is ready. One open runs
+// at a time; the platform starts the next when it has collected the previous result.
+class TrackLoader {
+public:
+    struct Opened {
+        std::string resource;
+        Result<std::unique_ptr<MusicStream>> track;
+    };
+    TrackLoader(const ResourceSource& resources, const MusicDecoder& decoder)
+        : resources_(resources), decoder_(decoder) {}
+    TrackLoader(const TrackLoader&) = delete;
+    TrackLoader& operator=(const TrackLoader&) = delete;
+    ~TrackLoader() { if (thread_) SDL_WaitThread(thread_, nullptr); }
+    bool busy() const { return started_; }
+    void start(std::string resource) {
+        assert(!started_);
+        resource_ = std::move(resource);
+        done_.store(false, std::memory_order_relaxed);
+        started_ = true;
+#ifndef __EMSCRIPTEN__
+        const SDL_PropertiesID properties = SDL_CreateProperties();
+        if (properties != 0) {
+            SDL_SetPointerProperty(properties, SDL_PROP_THREAD_CREATE_ENTRY_FUNCTION_POINTER,
+                                   reinterpret_cast<void*>(&TrackLoader::entry));
+            SDL_SetStringProperty(properties, SDL_PROP_THREAD_CREATE_NAME_STRING, "openlf2_music");
+            SDL_SetPointerProperty(properties, SDL_PROP_THREAD_CREATE_USERDATA_POINTER, this);
+            SDL_SetNumberProperty(properties, SDL_PROP_THREAD_CREATE_STACKSIZE_NUMBER, 512 * 1024);
+            thread_ = SDL_CreateThreadWithProperties(properties);
+            SDL_DestroyProperties(properties);
+        }
+        if (thread_) return;
+#endif
+        run();  // no thread available: open in place
+    }
+    // The finished open, once; nothing while it is still running.
+    std::optional<Opened> collect() {
+        if (!started_ || !done_.load(std::memory_order_acquire)) return std::nullopt;
+        if (thread_) {
+            SDL_WaitThread(thread_, nullptr);
+            thread_ = nullptr;
+        }
+        started_ = false;
+        return Opened{std::move(resource_), std::move(result_)};
+    }
+private:
+    static int SDLCALL entry(void* self) {
+        static_cast<TrackLoader*>(self)->run();
+        return 0;
+    }
+    void run() {
+        using clock = std::chrono::steady_clock;
+        const auto started = clock::now();
+        auto bytes = resources_.read(resource_);
+        const auto read = clock::now();
+        if (bytes) result_ = decoder_.open(std::move(*bytes));
+        else result_ = std::unexpected(bytes.error());
+        const auto opened = clock::now();
+        const auto ms = [](auto duration) {
+            return std::chrono::duration_cast<std::chrono::milliseconds>(duration).count();
+        };
+        log(LogLevel::info) << "Music " << resource_ << ": read " << ms(read - started) << " ms, decoder "
+                            << ms(opened - read) << " ms";
+        done_.store(true, std::memory_order_release);
+    }
+    const ResourceSource& resources_;
+    const MusicDecoder& decoder_;
+    std::string resource_;
+    Result<std::unique_ptr<MusicStream>> result_;
+    std::atomic<bool> done_ = false;
+    bool started_ = false;
+    SDL_Thread* thread_ = nullptr;
+};
 class SdlPlatform final : public Platform {
 public:
     SdlPlatform(const ResourceSource& resources, const MusicDecoder& decoder)
-        : resources_(resources), decoder_(decoder), text_(resources) {}
+        : resources_(resources), text_(resources), loader_(resources, decoder) {}
     Result<void> initialize(const Viewport& viewport, const std::string& renderer,
                             const std::optional<WindowPlacement>& placement) {
 #ifdef __vita__
@@ -314,7 +391,7 @@ public:
         for (const auto& command : commands) {
             switch (command.kind) {
             case MusicCommand::Kind::play:
-                if (command.resource == music_resource_ && track_) {
+                if (command.resource == music_resource_ && (track_ || track_wanted_ || loading_current())) {
                     music_running_ = true;
                     break;
                 }
@@ -322,11 +399,7 @@ public:
                 track_.reset();
                 music_resource_ = command.resource;
                 music_running_ = true;
-                if (auto opened = open_track(command.resource)) {
-                    track_ = std::move(*opened);
-                } else if (reported_.insert(command.resource).second) {
-                    log(LogLevel::warning) << "Music " << command.resource << " cannot play: " << opened.error().message;
-                }
+                track_wanted_ = true;
                 break;
             case MusicCommand::Kind::stop:
                 music_running_ = false;
@@ -337,7 +410,7 @@ public:
                 }
                 break;
             case MusicCommand::Kind::resume:
-                if (track_) music_running_ = true;
+                if (track_ || track_wanted_ || loading_current()) music_running_ = true;
                 break;
             case MusicCommand::Kind::volume:
                 if (!SDL_SetAudioStreamGain(music_stream_.get(), static_cast<float>(gain(command.volume)))) return error();
@@ -1191,14 +1264,38 @@ private:
         if (!voice.stream || !SDL_BindAudioStream(audio_->device, voice.stream.get())) return error();
         return voice;
     }
-    Result<std::unique_ptr<MusicStream>> open_track(const std::string& resource) {
-        auto bytes = resources_.read(resource);
-        if (!bytes) return std::unexpected(bytes.error());
-        return decoder_.open(std::move(*bytes));
+    bool loading_current() const { return loader_.busy() && loading_ == music_resource_; }
+    // Adopts a finished open if it is still the wanted track, and starts the next open.
+    void pump_track_loader() {
+        if (auto opened = loader_.collect()) {
+            loading_.clear();
+            if (opened->resource == music_resource_ && !track_wanted_) {
+                if (opened->track) {
+                    track_ = std::move(*opened->track);
+                } else if (reported_.insert(opened->resource).second) {
+                    log(LogLevel::warning) << "Music " << opened->resource << " cannot play: "
+                                           << opened->track.error().message;
+                }
+            }
+        }
+        if (track_wanted_ && !loader_.busy()) {
+            track_wanted_ = false;
+            loading_ = music_resource_;
+            loader_.start(music_resource_);
+            if (auto opened = loader_.collect()) {  // opened in place when no thread was available
+                loading_.clear();
+                if (opened->track) track_ = std::move(*opened->track);
+                else if (reported_.insert(opened->resource).second) {
+                    log(LogLevel::warning) << "Music " << opened->resource << " cannot play: "
+                                           << opened->track.error().message;
+                }
+            }
+        }
     }
     // Keeps about a third of a second queued; at the end the track starts again (the original
     // rewinds on EC_COMPLETE).
     Result<void> feed_music() {
+        pump_track_loader();
         if (!music_running_ || !track_) return {};
         constexpr int target_bytes = music_rate * 4 / 3;
         std::vector<std::int16_t> samples(4096);
@@ -1227,7 +1324,6 @@ private:
         return {};
     }
     const ResourceSource& resources_;
-    const MusicDecoder& decoder_;
     std::unique_ptr<QuitSdl> session_;
     std::unique_ptr<SDL_Window, DestroyWindow> window_;
     std::unique_ptr<SDL_Renderer, DestroyRenderer> renderer_;
@@ -1285,7 +1381,10 @@ private:
     std::unique_ptr<MusicStream> track_;
     std::string music_resource_;
     bool music_running_ = false;
+    bool track_wanted_ = false;  // music_resource_ still has to be opened
+    std::string loading_;        // the track the loader is opening, while it runs
     std::set<std::string, std::less<>> reported_;
+    TrackLoader loader_;         // destroyed first: waits for an open still in flight
 };
 }
 Result<std::filesystem::path> settings_directory() {
