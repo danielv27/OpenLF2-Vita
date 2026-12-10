@@ -29,6 +29,10 @@
 #ifdef OPENLF2_SIMULATION_THREADS
 #include <condition_variable>
 #include <mutex>
+#ifdef __vita__
+#include <psp2/kernel/cpu.h>
+#include <psp2/kernel/threadmgr.h>
+#endif
 #endif
 #include <charconv>
 #include <chrono>
@@ -723,19 +727,118 @@ Result<void> save_window_placement(SettingsStore& settings, const WindowPlacemen
     if (!encoded) return std::unexpected(encoded.error());
     return settings.save(*encoded);
 }
+#ifdef OPENLF2_SIMULATION_THREADS
+#ifdef __vita__
+// Vita builds hand work over with kernel semaphores and run Lua on a kernel thread of
+// its own. The toolchain's pthread condition variables lost wake-ups here, leaving the
+// main thread waiting forever for a Lua frame that had already finished.
+class HandoffSignal {
+public:
+    HandoffSignal() : id_(sceKernelCreateSema("openlf2_handoff", 0, 0, 1, nullptr)) {}
+    ~HandoffSignal() { if (id_ >= 0) sceKernelDeleteSema(id_); }
+    HandoffSignal(const HandoffSignal&) = delete;
+    HandoffSignal& operator=(const HandoffSignal&) = delete;
+    bool valid() const { return id_ >= 0; }
+    void post() {
+        std::atomic_thread_fence(std::memory_order_release);
+        sceKernelSignalSema(id_, 1);
+    }
+    void wait() {
+        sceKernelWaitSema(id_, 1, nullptr);
+        std::atomic_thread_fence(std::memory_order_acquire);
+    }
+private:
+    SceUID id_;
+};
+// Lua runs on the second user core and the main thread is kept on the first, so the
+// next frame's logic and this frame's presentation never compete for one core.
+class SimulationThread {
+public:
+    SimulationThread() = default;
+    SimulationThread(const SimulationThread&) = delete;
+    SimulationThread& operator=(const SimulationThread&) = delete;
+    ~SimulationThread() { assert(!joinable()); }
+    bool start(std::function<void()> body) {
+        body_ = std::move(body);
+        // LuaJIT's interpreter, its C callbacks and the resource loaders share this stack.
+        constexpr SceSize stack_size = 1024 * 1024;
+        constexpr int priority = 0x10000100;  // the default user thread priority
+        id_ = sceKernelCreateThread("openlf2_lua", entry, priority, stack_size, 0,
+                                    SCE_KERNEL_CPU_MASK_USER_1, nullptr);
+        if (id_ < 0) return false;
+        SimulationThread* self = this;
+        if (sceKernelStartThread(id_, sizeof self, &self) < 0) {
+            sceKernelDeleteThread(id_);
+            id_ = -1;
+            return false;
+        }
+        sceKernelChangeThreadCpuAffinityMask(sceKernelGetThreadId(), SCE_KERNEL_CPU_MASK_USER_0);
+        return true;
+    }
+    bool joinable() const { return id_ >= 0; }
+    void join() {
+        sceKernelWaitThreadEnd(id_, nullptr, nullptr);
+        sceKernelDeleteThread(id_);
+        id_ = -1;
+    }
+private:
+    static int entry(SceSize, void* argument) {
+        (*static_cast<SimulationThread**>(argument))->body_();
+        return 0;
+    }
+    std::function<void()> body_;
+    SceUID id_ = -1;
+};
+#else
+class HandoffSignal {
+public:
+    bool valid() const { return true; }
+    void post() {
+        {
+            const std::lock_guard lock(mutex_);
+            ready_ = true;
+        }
+        changed_.notify_one();
+    }
+    void wait() {
+        std::unique_lock lock(mutex_);
+        changed_.wait(lock, [this] { return ready_; });
+        ready_ = false;
+    }
+private:
+    std::mutex mutex_;
+    std::condition_variable changed_;
+    bool ready_ = false;
+};
+class SimulationThread {
+public:
+    bool start(std::function<void()> body) {
+        try { thread_ = std::thread(std::move(body)); }
+        catch (const std::system_error& error) {
+            log(LogLevel::warning) << "Simulation worker: " << error.what();
+            return false;
+        }
+        return true;
+    }
+    bool joinable() const { return thread_.joinable(); }
+    void join() { thread_.join(); }
+private:
+    std::thread thread_;
+};
+#endif
+#endif
+
 // Live Lua work has one owner and one outstanding request. The main thread
 // consumes owned frame commands while the worker builds the next frame. Host
 // callbacks outside presentation run only after the preceding request finishes.
+// Each request is one post of request_, answered by one post of done_; the fields
+// between them belong to whichever thread the last post handed them to.
 class Simulation {
 public:
     Simulation(std::unique_ptr<ScriptRuntime> runtime, bool threaded) : runtime_(std::move(runtime)) {
 #ifdef OPENLF2_SIMULATION_THREADS
-        if (threaded) {
-            try { worker_ = std::thread([this] { work(); }); }
-            catch (const std::system_error& error) {
-                log(LogLevel::warning) << "Simulation worker: " << error.what() << "; using synchronous execution.";
-            }
-        }
+        if (threaded && (!request_.valid() || !done_.valid() || !worker_.start([this] { work(); })))
+            log(LogLevel::warning) << "Simulation worker unavailable; using synchronous execution.";
 #else
         (void)threaded;
 #endif
@@ -743,11 +846,9 @@ public:
     ~Simulation() {
 #ifdef OPENLF2_SIMULATION_THREADS
         if (worker_.joinable()) {
-            {
-                const std::lock_guard lock(mutex_);
-                stopping_ = true;
-            }
-            changed_.notify_one();
+            assert(!pending_);
+            stopping_ = true;
+            request_.post();
             worker_.join();
         }
 #endif
@@ -782,10 +883,9 @@ public:
     void start(std::string input) { submit(std::move(input), false); }
     Result<ScriptFrame> finish() {
 #ifdef OPENLF2_SIMULATION_THREADS
-        std::unique_lock lock(mutex_);
         assert(pending_);
-        changed_.wait(lock, [this] { return finished_; });
-        pending_ = finished_ = false;
+        done_.wait();
+        pending_ = false;
         if (auto failure = std::exchange(failure_, nullptr)) std::rethrow_exception(failure);
         return std::move(result_);
 #else
@@ -795,14 +895,11 @@ public:
 private:
     void submit(std::string input, bool loading) {
 #ifdef OPENLF2_SIMULATION_THREADS
-        {
-            const std::lock_guard lock(mutex_);
-            assert(threaded() && !pending_);
-            input_ = std::move(input);
-            loading_ = loading;
-            pending_ = requested_ = true;
-        }
-        changed_.notify_one();
+        assert(threaded() && !pending_);
+        input_ = std::move(input);
+        loading_ = loading;
+        pending_ = true;
+        request_.post();
 #else
         (void)input;
         (void)loading;
@@ -811,11 +908,8 @@ private:
 #ifdef OPENLF2_SIMULATION_THREADS
     void work() {
         while (true) {
-            std::unique_lock lock(mutex_);
-            changed_.wait(lock, [this] { return stopping_ || requested_; });
+            request_.wait();
             if (stopping_) break;
-            requested_ = false;
-            lock.unlock();
             Result<ScriptFrame> result;
             std::exception_ptr failure;
             const auto started = std::chrono::steady_clock::now();
@@ -827,13 +921,10 @@ private:
                     result = runtime_->frame(input_);
                 }
             } catch (...) { failure = std::current_exception(); }
-            lock.lock();
             frame_ms_ = loading_ ? 0.0 : elapsed_ms(started);
             result_ = std::move(result);
             failure_ = std::move(failure);
-            finished_ = true;
-            lock.unlock();
-            changed_.notify_one();
+            done_.post();
         }
         // LuaJIT sampling and Lua destruction stay on the thread that loaded it.
         runtime_.reset();
@@ -842,13 +933,13 @@ private:
     std::unique_ptr<ScriptRuntime> runtime_;
     double frame_ms_ = 0.0;
 #ifdef OPENLF2_SIMULATION_THREADS
-    std::mutex mutex_;
-    std::condition_variable changed_;
+    HandoffSignal request_, done_;
     std::string input_;
     Result<ScriptFrame> result_;
     std::exception_ptr failure_;
-    bool loading_ = false, pending_ = false, requested_ = false, finished_ = false, stopping_ = false;
-    std::thread worker_;
+    bool loading_ = false, pending_ = false;
+    std::atomic<bool> stopping_ = false;
+    SimulationThread worker_;
 #endif
 };
 
