@@ -430,6 +430,7 @@ elseif(OPENLF2_DEPENDENCY_PROVIDER STREQUAL "vita")
         message(FATAL_ERROR "Vita build requires a staged OPENLF2_VITA_CA_BUNDLE")
     endif()
     target_link_libraries(openlf2 PRIVATE PkgConfig::OPENLF2_MPG123 PkgConfig::OPENLF2_MBEDTLS)
+    target_link_options(openlf2 PRIVATE "-Wl,-T,${CMAKE_CURRENT_SOURCE_DIR}/dist/vita/sce-data-gap.ld")
     include("${VITASDK}/share/vita.cmake")
     vita_create_self(eboot.bin openlf2)
     file(GLOB_RECURSE openlf2_vita_scripts CONFIGURE_DEPENDS
