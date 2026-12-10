@@ -169,7 +169,7 @@ mode_line = function(context, current, replaying)
         -- `base` ends with a space; its parts are translated one by one.
         mode_text = i18n.tr(base:sub(1, -2)) .. " " .. i18n.tr(suffixes[current.difficulty] or "")
     end
-    if mode_text ~= "" then bold_text(context, mode_text, 0x316 - font.width(mode_text), replaying and 0x1fe or 0x213) end
+    if mode_text ~= "" and not options.current().widescreen then bold_text(context, mode_text, 0x316 - font.width(mode_text), replaying and 0x1fe or 0x213) end
 end
 
 local function label_font(team)
@@ -311,7 +311,60 @@ local function draw_status(context, state)
     end
 end
 
-local function draw_scoreboard(context, current)
+-- Widescreen (OpenLF2 extension): the status panel becomes one 28-row strip above the battlefield (rows 100-127, the
+-- part of the panel the widescreen crop keeps), with a cell per occupied slot: the team marker, then HP over MP.
+-- The widescreen match (see base/ui/flow) shows rows 78-524 and columns 3-790: this strip, then the battlefield to just
+-- above the classic bottom line (the mode text there is left out).
+local strip_top, strip_height = 78, 50
+local strip_left, strip_width = 3, 787
+local function draw_status_strip(context, state)
+    context.fill(strip_left, strip_top, strip_width, strip_height, 10, 18, 70)
+    context.fill(strip_left, strip_top + strip_height - 1, strip_width, 1, 40, 60, 150)
+    local shown = {}
+    for slot = 0, 7 do
+        local value = state.items[slot] or state.items[slot + 10]
+        if value then shown[#shown + 1] = value end
+    end
+    -- Four cells across: up to four fighters get their whole face; more take two rows with the middle of the face.
+    local cell = math.floor(strip_width / 4)
+    local two_rows = #shown > 4
+    local row_height = two_rows and 25 or strip_height
+    for index, value in ipairs(shown) do
+        local column, row = (index - 1) % 4, two_rows and math.floor((index - 1) / 4) or 0
+        local x, y = strip_left + column * cell + 6, strip_top + row * row_height
+        local small = value.record.data.small
+        local face_width = two_rows and 24 or 40
+        if type(small) == "string" and small ~= "" then
+            local picture = small:gsub("\\", "/"):lower()
+            if two_rows then context.sprite(picture, {8, 6, 24, 22}, x, y + 2, false)
+            else context.sprite(picture, {0, 0, 40, 45}, x, y + 2, false) end
+            -- A fighter who is down keeps a darkened face.
+            if value.hp <= 0 then context.fill(x, y + 2, face_width, two_rows and 22 or 45, 0, 0, 0, 150) end
+        end
+        local bar_x, full = x + face_width + 6, math.floor(500 * 31 / 125)
+        local hp_y, mp_y = y + (two_rows and 2 or 10), y + (two_rows and 13 or 26)
+        local function bar(source_y, amount, bar_y)
+            local width = math.floor(amount * 31 / 125)
+            if width > 0 then context.sprite("pe/bars", {0, source_y, width, 10}, bar_x, bar_y, false) end
+        end
+        context.fill(bar_x, hp_y, full, 10, 50, 10, 10)
+        context.fill(bar_x, mp_y, full, 10, 10, 10, 50)
+        if value.hp > 0 then
+            bar(30, value.dark_hp, hp_y)
+            bar(20, value.hp, hp_y)
+            if (math.floor(value.regen_timer / constants.healing.timer_base) == 1 or value.heal_timer > 0)
+                    and state.counter_12 % 2 == 0 then
+                bar(40, value.hp, hp_y)
+            end
+            bar(10, 500, mp_y)
+            bar(0, value.mp, mp_y)
+        end
+        -- The team's mark, in its color, after the bars.
+        glyphs(context, label_font(value.team), string.char(254), bar_x + full + 6, hp_y + (two_rows and 3 or 9), 8)
+    end
+end
+
+local function draw_scoreboard(context, current, widescreen)
     local counter = current.round_counter
     if counter < 101 or counter >= constants.round_counters.finished then return end
     local players = 0
@@ -330,7 +383,9 @@ local function draw_scoreboard(context, current)
     end
     local battle_run = current.battle_run
     local height = players * 45 + (battle_run and 138 or 93)
-    local top = math.floor((530 - height) / 2)
+    -- Centred on the classic picture, or on the rows a widescreen crop shows.
+    local top = widescreen and math.max(strip_top, strip_top + math.floor((446 - height) / 2))
+        or math.floor((530 - height) / 2)
     local row_y = top + 16
     context.image("pe/score_board1", 150, top, false)
     for slot = 0, 7 do
@@ -506,7 +561,8 @@ function screen.draw(state, context, window_bounds)
             end
         end
     end
-    draw_status(context, current)
+    local widescreen = options.current().widescreen
+    if widescreen then draw_status_strip(context, current) else draw_status(context, current) end
     if view.paused then
         context.image("pe/pause", 360, 288, true)
         return
@@ -514,8 +570,13 @@ function screen.draw(state, context, window_bounds)
     -- After the end loop: the demo's exit hint and DEMO picture, or the function-key line (GDI
     -- text; font.gdi stands in).
     if current.random_game then
-        font.gdi(context, i18n.tr("Press F4 or 'Attack' to exit"), 0x262, 0x6e, 0x7d7d7d)
-        font.gdi(context, "http://www.LittleFighter.com", 5, 0x6e, 0xc8c8c8)
+        -- Widescreen: the exit hint alone, inside the bottom-right of the picture (the black line is not shown).
+        if widescreen then
+            font.gdi(context, i18n.tr("Press F4 or 'Attack' to exit"), 0x262, 0x1f2, 0xc8c8c8)
+        else
+            font.gdi(context, i18n.tr("Press F4 or 'Attack' to exit"), 0x262, 0x6e, 0x7d7d7d)
+            font.gdi(context, "http://www.LittleFighter.com", 5, 0x6e, 0xc8c8c8)
+        end
         context.image("pe/demo", 0x168, 0x120, true)
     elseif current.cheat_lock == 1 then
         local counts = current.function_counts
@@ -530,7 +591,7 @@ function screen.draw(state, context, window_bounds)
     elseif current.cheat_lock == 2 then
         font.gdi(context, i18n.tr("Function Keys Locked"), 0, 109)
     end
-    draw_scoreboard(context, current)
+    draw_scoreboard(context, current, widescreen)
     local replaying = current.replay and not current.replay_ended
     if replaying then
         context.sprite("pe/menu_clip4", {2, 586, 725, 12}, 0x43, 0x216, false)

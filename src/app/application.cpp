@@ -22,6 +22,7 @@
 #include "openlf2/resources/installer.hpp"
 #include "openlf2/resources/object_data.hpp"
 #include <algorithm>
+#include <cstdlib>
 #include <array>
 #include <atomic>
 #include <cassert>
@@ -1045,8 +1046,14 @@ Result<void> run(const Configuration& config) {
         ", network_profile=\"" + *profile + "\", recording_version=" + std::to_string(constants->second) + network_options +
 #if defined(__SWITCH__) || defined(__vita__) || defined(OPENLF2_PS5)
         ", default_controller=true" +
+#ifdef __vita__
+        // The Vita front end: native 960x544 menus with the handheld's buttons (base/ui/vita_home).
+        ", widescreen=true, vita=true" +
+#endif
 #else
         (config.default_controller ? ", default_controller=true" : "") +
+        // Desktop preview of the Vita front end.
+        (std::getenv("OPENLF2_VITA_UI") ? ", widescreen=true, vita=true" : "") +
 #endif
         (config.preview_backgrounds ? ", start_screen=\"backgrounds\"" : "") +
         (config.preview_ending ? ", start_screen=\"ending\"" : "") +

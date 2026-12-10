@@ -66,8 +66,11 @@ local function background(state)
     image(state, "pe/menu_back" .. state.background, 0, 0, true)
 end
 
+local menu_entries
 local function menu(state, input, context)
     background(state)
+    -- Widescreen crops the rows the version, credits and Exit sit on; the menu itself stays whole.
+    if options.current().widescreen then return menu_entries(state, input, context) end
     text(state, engine.build_label, 790 - font.gdi_width(engine.build_label), 4, 0x5077d0)
     -- The block is left-aligned, as far right as its widest line allows; the last line (the links) sits a little
     -- apart from the others.
@@ -93,6 +96,9 @@ local function menu(state, input, context)
             x = x + width + (entry[3] or 0)
         end
     end
+    return menu_entries(state, input, context)
+end
+menu_entries = function(state, input, context)
     logo(state, 0x60)
     local top = 0xca
     sprite(state, "pe/menu_clip5", menu_clip5[0], 0x107, top, true)
@@ -191,7 +197,9 @@ local option_rows = {
         available = function(_, values) return values.language ~= "default" end},
     {key = "unlock_characters", label = "Unlock hidden characters"},
     {key = "upscaling_filter", label = "Upscaling filter", choices = options.available_filters},
-    {key = "battlefield_layout", label = "Battlefield layout", choices = function() return options.battlefield_layouts end},
+    {key = "widescreen", label = "Widescreen"},
+    {key = "battlefield_layout", label = "Battlefield layout", choices = function() return options.battlefield_layouts end,
+        available = function(_, values) return not values.widescreen end},
     {key = "fullscreen", label = "Fullscreen", available = function(features) return features.window end},
     {key = "show_fps", label = "Show FPS"},
     {key = "smooth_motion", label = "Smooth motion"},
@@ -647,7 +655,8 @@ local function navigation_page(state)
     return {page = "menu", remember = true, targets = {target(0x114, top + 0xf, 0x208, top + 0x27), target(0x114, top + 0x2d, 0x208, top + 0x46),
         target(0x114, top + 0x4d, 0x208, top + 0x66), target(0x114, top + 0x6b, 0x208, top + 0x84),
         target(0x114, top + 0x89, 0x208, top + 0xa2),
-        target(0x114, options_row.top, 0x208, options_row.bottom), target(0, 0x202, 0x3e, 0x217)}}
+        target(0x114, options_row.top, 0x208, options_row.bottom),
+        not options.current().widescreen and target(0, 0x202, 0x3e, 0x217) or nil}}
 end
 
 function screen.update(state, flow_input, context)
@@ -684,10 +693,14 @@ function screen.update(state, flow_input, context)
     end
     for _, sound in ipairs(sounds.flush(state)) do context.sound(sound.resource, sound.volume, sound.pan) end
     if state.page ~= "waiting" then
-        local exit_pointed = inside(input, 0, 0x202, 0x3e, 0x217)
-        text(state, i18n.tr("Exit"), 12, 0x205, exit_pointed and 0xffffff or 0x5077d0)
-        -- The cursor sprite, clamped to stay on screen.
-        image(state, "pe/lf2_cursor", math.min(input.pointer_x, 0x307), math.min(input.pointer_y + 2, 0x217), true)
+        if not options.current().widescreen then
+            local exit_pointed = inside(input, 0, 0x202, 0x3e, 0x217)
+            text(state, i18n.tr("Exit"), 12, 0x205, exit_pointed and 0xffffff or 0x5077d0)
+        end
+        -- The cursor sprite, clamped to stay on screen, once a pointer has been used.
+        if controls.pointer_seen then
+            image(state, "pe/lf2_cursor", math.min(input.pointer_x, 0x307), math.min(input.pointer_y + 2, 0x217), true)
+        end
         -- The bottom-left Exit shortcut is shared by the launch screen's pages.
         if input.click and input.pointer_x < 0x3f and input.pointer_y >= 0x202 then context.action("quit") end
     end

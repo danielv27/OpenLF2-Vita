@@ -10,6 +10,8 @@ local actions = {"u", "d", "l", "r", "c", "b", "f"}
 local key_names = {"up", "down", "left", "right", "attack", "jump", "defend"}
 local loaded -- the current settings, for player names
 local default_controller = false
+-- Whether a mouse or touch pointer has moved this session (see flow.update); until then no cursor is drawn.
+controls.pointer_seen = false
 
 -- data/control.txt: 4 x 11 integers, then four names ('`' for a space).
 local function read_control_file()

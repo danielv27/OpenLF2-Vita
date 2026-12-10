@@ -125,7 +125,9 @@ function screen.draw(state, context)
         if inside(input, 0x104, 0x150, 0x223, 0x169) then sprite(12, 0x149, 0x150) end
     end
     if state.message then font.gdi(context, i18n.clip(state.message, 94), 10, 510) end
-    context.image("pe/lf2_cursor", math.min(state.pointer_x, 0x307), math.min(state.pointer_y + 2, 0x217), true)
+    if controls.pointer_seen then
+        context.image("pe/lf2_cursor", math.min(state.pointer_x, 0x307), math.min(state.pointer_y + 2, 0x217), true)
+    end
 end
 function screen.describe(state)
     return "network_page=" .. state.page .. " phase=" .. state.session.phase .. (state.message and " error=" .. state.message or "")

@@ -6,6 +6,12 @@
 local unlock = require("base/game/unlock")
 local i18n = require("base/i18n/i18n")
 local options = {}
+-- Values a host keeps fixed (see options.use_vita).
+local locked
+local function enforce(values)
+    if locked then for key, value in pairs(locked) do values[key] = value end end
+    return values
+end
 
 options.battlefield_layouts = {"classic", "expand"}
 
@@ -56,7 +62,7 @@ local gamepad_defaults = {
 }
 local defaults = {battlefield_layout = "classic", gamepad = gamepad_defaults, unlock_characters = false, upscaling_filter = "linear", fullscreen = false, digipad = true, show_fps = false,
     smooth_motion = false, rumble = false, show_gamepad = false, language = "default", font_antialiasing = true,
-    character_shading = false, projected_shadows = false,
+    character_shading = false, projected_shadows = false, widescreen = false,
     light_azimuth = -50, light_elevation = 70, shadow_blur = 2, shadow_opacity = 0.275}
 local current
 
@@ -91,6 +97,7 @@ local function copy(values)
         fullscreen = values.fullscreen, digipad = values.digipad, show_fps = values.show_fps, smooth_motion = values.smooth_motion == true, rumble = values.rumble,
         show_gamepad = values.show_gamepad, font_antialiasing = values.font_antialiasing,
         character_shading = values.character_shading == true,
+        widescreen = values.widescreen == true,
         projected_shadows = values.projected_shadows == true,
         light_azimuth = angle(values.light_azimuth, defaults.light_azimuth, -180, 180),
         light_elevation = angle(values.light_elevation, defaults.light_elevation, 12, 89),
@@ -127,6 +134,9 @@ function options.load()
     if type(saved) == "table" and type(saved.show_fps) == "boolean" then
         values.show_fps = saved.show_fps
     end
+    if type(saved) == "table" and type(saved.widescreen) == "boolean" then
+        values.widescreen = saved.widescreen
+    end
     if type(saved) == "table" and type(saved.smooth_motion) == "boolean" then
         values.smooth_motion = saved.smooth_motion
     end
@@ -146,7 +156,7 @@ function options.load()
     if type(saved) == "table" and (saved.battlefield_layout == "classic" or saved.battlefield_layout == "expand") then
         values.battlefield_layout = saved.battlefield_layout
     end
-    current = values
+    current = enforce(values)
     return copy(values)
 end
 function options.current()
@@ -174,6 +184,17 @@ local function same(a, b)
     return true
 end
 
+-- Hosts with a widescreen display (the Vita) start in widescreen until the player changes it.
+function options.prefer_widescreen() defaults.widescreen = true end
+-- The PS Vita: effects its CPU cannot afford at full speed, and things it does not have (rumble, a window), stay off
+-- whatever config.json says.
+function options.use_vita()
+    -- English draws with the TrueType font, which has the button symbols the Vita's texts use.
+    defaults.widescreen, defaults.language = true, "english"
+    locked = {smooth_motion = false, character_shading = false, projected_shadows = false, rumble = false,
+        fullscreen = false}
+end
+
 -- At startup: load and apply the saved options, then rewrite config.json's "options" so it
 -- lists every option: missing ones filled with defaults, invalid or unknown ones dropped.
 function options.start()
@@ -189,7 +210,7 @@ end
 -- true, or nil and a message; the options apply even when saving fails.
 function options.save(values)
     local before = options.current()
-    current = copy(values)
+    current = enforce(copy(values))
     apply(before, current)
     local document = engine.read_settings()
     if type(document) ~= "table" then document = {} end
