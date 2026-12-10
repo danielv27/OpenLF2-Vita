@@ -2,53 +2,57 @@
 
 # OpenLF2 Vita Edition
 
-**Little Fighter 2, made for the PlayStation Vita.** OpenLF2 Vita Edition is a fork of
-[OpenLF2](https://github.com/OpenLF2/OpenLF2), the open-source reimplementation of
-Little Fighter 2 v2.0a. It keeps OpenLF2's gameplay and adds a front end designed for the
-Vita's 960×544 screen and buttons: native menus, the Vita's own button prompts, and fights
-that fill the whole screen.
+Little Fighter 2 on your PS Vita, with menus, button prompts and a screen layout made for
+the handheld.
 
-<p align="center"><img src="docs/screenshots/vita-fight.jpg" alt="A widescreen fight in the Demo mode, with each fighter's face, HP and MP in the status strip" width="960"></p>
+It's built on [OpenLF2](https://github.com/OpenLF2/OpenLF2), an open-source remake of
+Little Fighter 2 v2.0a. OpenLF2 already runs on the Vita, but with the menus from the PC
+version. This edition gives it a proper Vita front end and fixes the problems that came up
+along the way.
+
+<p align="center"><img src="docs/screenshots/vita-fight.jpg" alt="A widescreen fight in the Demo mode, with each fighter's face, HP and MP at the top" width="960"></p>
 
 <p align="center">
   <img src="docs/screenshots/vita-home.jpg" alt="The home screen: VS Mode, Stage Mode, championships, Battle Mode, Demo, Controls and Options" width="49%">
   <img src="docs/screenshots/vita-controls.jpg" alt="The Controls page with the Vita's buttons and the special-move inputs" width="49%">
 </p>
 
-## What's different on the Vita
+## What's new on the Vita
 
-- **A home screen built for the handheld.** VS, Stage, Championship, Battle and Demo
-  modes, Controls and Options, all driven by the D-pad, ✕ and ○, with a hint bar at the
-  bottom. No mouse cursor, no tiny desktop menus.
-- **The Vita's buttons everywhere.** Prompts that the original calls "Attack" and "Jump"
-  show ✕, ○ and □ instead. The Controls page lists the special-move inputs with the real
-  buttons, and you remap a button by pressing the new one.
-- **Widescreen fights.** The battlefield fills the screen. The status strip at the top shows
-  each fighter's face next to their HP and MP bars, in place of the original's bottom text
-  line.
-- **Pause and fast-forward.** START pauses (SELECT on the pause bar quits to the menu);
-  holding SELECT during a fight speeds it up.
-- **Fixes for the Vita.** The menu freeze ([OpenLF2#11](https://github.com/OpenLF2/OpenLF2/issues/11)),
-  music that plays (WMA support) and starts in milliseconds instead of ~25 seconds per
-  track, faster fighter loading, the highest clocks the firmware grants games, and a log
-  file at `ux0:data/OpenLF2/openlf2.log`.
-- Settings the Vita can't afford (smooth motion, character shading, projected shadows,
-  rumble) are switched off.
+- You get around the menus with the D-pad, ✕ and ○. VS, Stage, Championship, Battle and
+  Demo are all on the home screen, along with Controls and Options.
+- Wherever the original says "Attack" or "Jump", you see the Vita's ✕, ○ and □ instead.
+  The Controls page shows the special moves with those buttons, and you change a button
+  by pressing the one you want.
+- Fights fill the whole widescreen display. Each fighter's face sits next to their HP and
+  MP bars at the top.
+- START pauses. Hold SELECT to speed a fight up, or press it on the pause screen to quit to
+  the menu.
+- The menu freeze is fixed ([OpenLF2#11](https://github.com/OpenLF2/OpenLF2/issues/11)).
+  The music plays, and starts right away instead of after about 25 seconds. Fighters load
+  faster, and the game runs at the highest speed the Vita allows.
+- A few extras the Vita can't keep up with are turned off: smooth motion, character
+  shading, shadows and rumble.
 
-## Install on your Vita
+## Install
 
-You need a PS Vita that can run homebrew, and
-[VitaShell](https://github.com/TheOfficialFloW/VitaShell/releases) or another VPK installer.
+You need a Vita that can run homebrew, and
+[VitaShell](https://github.com/TheOfficialFloW/VitaShell/releases).
 
-1. Download `openlf2.vpk` from this project's
+1. Download `openlf2.vpk` from the
    [Releases page](https://github.com/danielv27/OpenLF2-Vita-Edition/releases).
-2. Copy it to the Vita and install it with VitaShell.
-3. Start OpenLF2. The first time, it needs the **Little Fighter 2 v2.0a installer** for the
-   game data: it offers to download it over Wi-Fi, or you can copy `LF2_v2.0a.exe` or
-   `lf2_v20a_Setup.exe` to `ux0:data/OpenLF2/` yourself.
+2. Copy it to your Vita and install it with VitaShell.
+3. Start the game. The first time, it needs the original **Little Fighter 2 v2.0a
+   installer**, which holds the characters, stages and sounds. The game offers to download
+   it over Wi-Fi. You can also copy `LF2_v2.0a.exe` or `lf2_v20a_Setup.exe` to
+   `ux0:data/OpenLF2/` yourself.
 
-The game data is never included in the VPK. OpenLF2 reads it straight from the installer
-without installing or extracting the game.
+None of the original game comes with this download. The game reads what it needs straight
+from the installer, so nothing else gets installed or unpacked. If you already have
+OpenLF2's own Vita build, this one replaces it and keeps your settings.
+
+Something not working? [Open an issue](https://github.com/danielv27/OpenLF2-Vita-Edition/issues),
+and attach `ux0:data/OpenLF2/openlf2.log` if you can.
 
 ## Controls
 
@@ -59,51 +63,46 @@ without installing or extracting the game.
 | ○ | Jump | Back |
 | □ | Defend | |
 | START | Pause | |
-| SELECT | Fast-forward (hold) | |
+| SELECT | Speed up (hold) | |
 
-Attack, Jump and Defend can be moved to other buttons on the Controls page. Special moves
-are short sequences such as □ → forward → ✕; every fighter has their own.
+You can move Attack, Jump and Defend to other buttons on the Controls page. Special moves
+are short button sequences like □ → forward → ✕, and every fighter has their own.
 
-## Build from source
+## Building it yourself
 
-The Vita build runs in Docker with VitaSDK:
+You need Docker. Then run:
 
 ```sh
 ./dist/build-vita.sh
 ```
 
-The package is written to `build/vita/native/openlf2.vpk`. See [BUILDING.md](BUILDING.md)
-for the other platforms. To preview the Vita front end on a desktop build, start it with
-`OPENLF2_VITA_UI=1` in the environment.
+The VPK ends up in `build/vita/native/openlf2.vpk`. [BUILDING.md](BUILDING.md) covers the
+other platforms. To try the Vita menus on a computer, start a desktop build with
+`OPENLF2_VITA_UI=1` set.
 
-The bubble is the OpenLF2 icon. The LiveArea background and gate are original artwork drawn
-from `dist/vita/livearea/*.svg`, which `tools/icons/make_icons.py` renders into the VPK.
+The LiveArea background and start gate are drawn in `dist/vita/livearea/*.svg` and turned
+into pictures during the build.
 
-## Relationship to OpenLF2
+## Built on OpenLF2
 
-This project follows [OpenLF2](https://github.com/OpenLF2/OpenLF2) and pulls in its updates;
-everything in the game itself, modding, translations and network play comes from there.
-Fixes that help every platform are offered back to OpenLF2. Please report problems with the
-Vita Edition [here](https://github.com/danielv27/OpenLF2-Vita-Edition/issues), not to
-OpenLF2.
+How the game plays, along with mods and translations, all comes from
+[OpenLF2](https://github.com/OpenLF2/OpenLF2), and this edition keeps pulling in its
+updates. OpenLF2 also has network play, but the Vita menus don't offer it yet. Thanks to
+everyone who works on OpenLF2.
 
-Thanks to the OpenLF2 contributors for the engine this edition is built on.
+Please report Vita Edition problems [here](https://github.com/danielv27/OpenLF2-Vita-Edition/issues)
+rather than to OpenLF2.
 
-## License
+## Credits and legal
 
-OpenLF2 Vita Edition, like OpenLF2, is MIT-licensed ([LICENSE](LICENSE)). This license
-does not cover the original game, its executable, or its assets.
+Little Fighter 2 was made by Marti Wong and Starsky Wong. Visit the
+[Little Fighter 2 website](https://www.lf2.net/en/intro.html), and support them with
+[Little Fighter 2 Remastered](https://www.lf2.net/), also on
+[Steam](https://store.steampowered.com/app/3249650/).
 
-## The original game
+OpenLF2 Vita Edition is MIT-licensed, like OpenLF2 ([LICENSE](LICENSE)). The license covers
+this project's code, not the original game or its art.
 
-Little Fighter 2 was created by Marti Wong and Starsky Wong. Visit the
-[original Little Fighter 2 website](https://www.lf2.net/en/intro.html). Support them with the
-[Little Fighter 2 Remastered by Marti Wong](https://www.lf2.net/) or on its
-[Steam page](https://store.steampowered.com/app/3249650/).
-
-## Trademarks
-
-Little Fighter 2, Nintendo Switch, PlayStation Vita, PlayStation 5, Windows, Android, macOS, and iOS
-are names or marks of their respective rights holders. They are used here only to identify
-the game or platforms. OpenLF2 and OpenLF2 Vita Edition are independent projects and are
-not affiliated with or endorsed by those rights holders.
+Little Fighter 2, PlayStation Vita and the other names mentioned here belong to their
+owners and are used only to say what this is and what it runs on. This project isn't
+affiliated with or endorsed by them.
