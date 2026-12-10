@@ -76,8 +76,8 @@ The package is written to `build/vita/native/openlf2.vpk`. See [BUILDING.md](BUI
 for the other platforms. To preview the Vita front end on a desktop build, start it with
 `OPENLF2_VITA_UI=1` in the environment.
 
-The VPK takes its bubble and LiveArea pictures from `dist/vita/livearea/` when they are
-present, and falls back to the generic icon otherwise.
+The bubble is the OpenLF2 icon. The LiveArea background and gate are original artwork drawn
+from `dist/vita/livearea/*.svg`, which `tools/icons/make_icons.py` renders into the VPK.
 
 ## Relationship to OpenLF2
 

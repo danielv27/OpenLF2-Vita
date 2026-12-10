@@ -445,15 +445,16 @@ elseif(OPENLF2_DEPENDENCY_PROVIDER STREQUAL "vita")
         list(APPEND openlf2_vita_files "${license_file}" "licenses/${license_name}")
     endforeach()
     list(APPEND openlf2_vita_files "${OPENLF2_VITA_CA_BUNDLE}" "certs/ca-certificates.crt")
-    # The bubble and LiveArea: dist/vita/livearea (8-bit palette PNGs, as the system needs).
-    set(openlf2_livearea "${CMAKE_CURRENT_SOURCE_DIR}/dist/vita/livearea")
-    if(EXISTS "${openlf2_livearea}/icon0.png")
-        list(APPEND openlf2_vita_files "${openlf2_livearea}/icon0.png" "sce_sys/icon0.png"
-            "${openlf2_livearea}/bg.png" "sce_sys/livearea/contents/bg.png"
-            "${openlf2_livearea}/startup.png" "sce_sys/livearea/contents/startup.png"
-            "${openlf2_livearea}/template.xml" "sce_sys/livearea/contents/template.xml")
-    elseif(openlf2_icons AND EXISTS "${openlf2_icons}/vita/icon0.png")
+    # The bubble and LiveArea. tools/icons/make_icons.py renders the pictures (8-bit palette PNGs, as the
+    # system needs) from the project icon and dist/vita/livearea/*.svg; the template is used as it is.
+    if(openlf2_icons AND EXISTS "${openlf2_icons}/vita/icon0.png")
         list(APPEND openlf2_vita_files "${openlf2_icons}/vita/icon0.png" "sce_sys/icon0.png")
+        if(EXISTS "${openlf2_icons}/vita/livearea/bg.png")
+            list(APPEND openlf2_vita_files
+                "${openlf2_icons}/vita/livearea/bg.png" "sce_sys/livearea/contents/bg.png"
+                "${openlf2_icons}/vita/livearea/startup.png" "sce_sys/livearea/contents/startup.png"
+                "${CMAKE_CURRENT_SOURCE_DIR}/dist/vita/livearea/template.xml" "sce_sys/livearea/contents/template.xml")
+        endif()
     endif()
     vita_create_vpk(openlf2.vpk OLF200001 eboot.bin VERSION 01.02 NAME "OpenLF2"
         FILE ${openlf2_vita_files})

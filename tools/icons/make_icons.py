@@ -2,7 +2,8 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 OpenLF2 contributors
 """Renders dist/io.github.openlf2.OpenLF2.svg, the project's only copy of its icon, into every
-image format the packages, the executable and the window need.
+image format the packages, the executable and the window need, and the PlayStation Vita's LiveArea
+pictures from dist/vita/livearea/*.svg.
 
     make_icons.py OUT_DIR [--svg FILE] [--force]
 
@@ -28,6 +29,7 @@ Output layout under OUT_DIR:
     windows/wizard-small*.bmp     its small header picture
     switch/icon.jpg               Nintendo Switch (256 px JPEG; needs Pillow or ImageMagick)
     vita/icon0.png                PlayStation Vita (128 px, palette PNG)
+    vita/livearea/bg.png          its LiveArea background (840 x 500) and gate, startup.png (280 x 158)
     web/favicon.ico, web/favicon-32.png, web/apple-touch-icon.png
 """
 import hashlib
@@ -44,6 +46,9 @@ import xml.etree.ElementTree as ET
 APP_ID = "io.github.openlf2.OpenLF2"
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 DEFAULT_SVG = os.path.join(ROOT, "dist", APP_ID + ".svg")
+# The Vita LiveArea pictures: name, width, height. Each is drawn from its own SVG beside the template.
+LIVEAREA_DIR = os.path.join(ROOT, "dist", "vita", "livearea")
+LIVEAREA = (("bg", 840, 500), ("startup", 280, 158))
 NS = "{http://www.w3.org/2000/svg}"
 
 
@@ -345,8 +350,10 @@ def paint_function(paint, shape, gradients, scale, offset=(0, 0)):
     return lambda x, y: solid
 
 
-def render(svg_path, size, square=False):
-    """Renders the icon at size x size pixels; returns rows of (r, g, b, a) 0..255 tuples."""
+def render(svg_path, size, square=False, height=None):
+    """Renders the SVG `size` pixels wide (and `height` high, square by default); returns rows of (r, g, b, a)
+    0..255 tuples."""
+    height = height or size
     root = ET.parse(svg_path).getroot()
     view = [float(v) for v in root.get("viewBox").split()]
     if view[0] != 0 or view[1] != 0:
@@ -356,12 +363,12 @@ def render(svg_path, size, square=False):
     shapes = []
     shapes_of(root, {"fill": "#000000", "stroke": "none", "stroke-width": "1", "stroke-linecap": "butt",
                      "stroke-linejoin": "miter", "opacity": "1", "fill-opacity": "1"}, shapes, square)
-    buffer = [[0.0] * (size * 4) for _ in range(size)]  # premultiplied r, g, b, a
+    buffer = [[0.0] * (size * 4) for _ in range(height)]  # premultiplied r, g, b, a
 
     def paint_layer(polygons, paint, opacity, shape):
         pixel_polygons = [[(x * scale, y * scale) for x, y in poly] for poly in polygons]
         function = paint_function(paint, shape, gradients, scale)
-        for y, line in coverage(pixel_polygons, size, size).items():
+        for y, line in coverage(pixel_polygons, size, height).items():
             row = buffer[y]
             for x, c in enumerate(line):
                 if c <= 0.0:
@@ -418,27 +425,46 @@ def png(image, opaque=False):
 
 
 def quantize(colors, count):
-    """Median cut of a list of (r, g, b) tuples into at most `count` palette entries."""
-    boxes = [list(colors)]
+    """Median cut of a {(r, g, b): pixel count} map into at most `count` palette entries. The box to split is
+    the one whose widest channel range, weighted by its pixels, is largest, so broad gradients get enough
+    shades and small bright details keep their own colours."""
+    boxes = [sorted(colors.items())]
+
+    def spread(box):
+        ranges = [max(c[i] for c, _ in box) - min(c[i] for c, _ in box) for i in range(3)]
+        return ranges, max(ranges) * math.sqrt(sum(n for _, n in box))
+
     while len(boxes) < count:
-        boxes.sort(key=lambda box: -len(box))
-        box = boxes[0]
-        if len(box) < 2:
+        scored = [(spread(box)[1], index) for index, box in enumerate(boxes) if len(box) > 1]
+        if not scored or max(scored)[0] == 0:
             break
-        ranges = [max(c[i] for c in box) - min(c[i] for c in box) for i in range(3)]
+        index = max(scored)[1]
+        box = boxes[index]
+        ranges = spread(box)[0]
         axis = ranges.index(max(ranges))
-        if ranges[axis] == 0:
-            break
-        box.sort(key=lambda c: c[axis])
-        middle = len(box) // 2
-        boxes[0:1] = [box[:middle], box[middle:]]
-    return [tuple(sum(c[i] for c in box) // len(box) for i in range(3)) for box in boxes if box]
+        box.sort(key=lambda item: item[0][axis])
+        half, running, middle = sum(n for _, n in box) / 2.0, 0, 1
+        for position, (_, n) in enumerate(box):
+            running += n
+            if running >= half:
+                middle = min(max(position, 1), len(box) - 1)
+                break
+        boxes[index:index + 1] = [box[:middle], box[middle:]]
+    palette = []
+    for box in boxes:
+        total = sum(n for _, n in box)
+        palette.append(tuple(int(round(sum(c[i] * n for c, n in box) / total)) for i in range(3)))
+    return palette
 
 
 def png_indexed(image):
     """8-bit palette PNG (with a transparent entry for fully transparent pixels), as the Vita expects."""
     height, width = len(image), len(image[0])
-    opaque = sorted({px[:3] for row in image for px in row if px[3] > 0})
+    opaque = {}
+    for row in image:
+        for px in row:
+            if px[3] > 0:
+                opaque[px[:3]] = opaque.get(px[:3], 0) + 1
     palette = quantize(opaque, 255) if opaque else []
     cache = {}
 
@@ -582,6 +608,9 @@ def generate(svg, out):
     os.makedirs(os.path.join(out, "switch"), exist_ok=True)
     jpeg(image(256, square=True), os.path.join(out, "switch", "icon.jpg"))
     write(os.path.join(out, "vita", "icon0.png"), png_indexed(image(128)))
+    for name, width, height in LIVEAREA:
+        write(os.path.join(out, "vita", "livearea", name + ".png"),
+              png_indexed(render(os.path.join(LIVEAREA_DIR, name + ".svg"), width, height=height)))
     # Web.
     write(os.path.join(out, "web", "favicon.ico"), ico([(s, png_of(s)) for s in (16, 32, 48)]))
     write(os.path.join(out, "web", "favicon-32.png"), png_of(32))
@@ -600,7 +629,7 @@ def main(argv):
         return 2
     out = os.path.abspath(positional[0])
     digest = hashlib.sha256()
-    for path in (svg, os.path.abspath(__file__)):
+    for path in [svg, os.path.abspath(__file__)] + [os.path.join(LIVEAREA_DIR, name + ".svg") for name, _, _ in LIVEAREA]:
         with open(path, "rb") as f:
             digest.update(f.read())
     stamp = os.path.join(out, ".stamp")
