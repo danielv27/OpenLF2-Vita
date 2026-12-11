@@ -2,13 +2,19 @@
 
 # OpenLF2 Vita Edition
 
+[![Release](https://img.shields.io/github/v/release/danielv27/OpenLF2-Vita-Edition)](https://github.com/danielv27/OpenLF2-Vita-Edition/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/danielv27/OpenLF2-Vita-Edition/total)](https://github.com/danielv27/OpenLF2-Vita-Edition/releases)
+[![Platform: PS Vita](https://img.shields.io/badge/platform-PS%20Vita-003791?logo=playstation&logoColor=white)](#install)
+[![Based on OpenLF2](https://img.shields.io/badge/based%20on-OpenLF2-e05d44)](https://github.com/OpenLF2/OpenLF2)
+[![License: MIT](https://img.shields.io/github/license/danielv27/OpenLF2-Vita-Edition)](LICENSE)
+
 Little Fighter 2 on your PS Vita, with menus, button prompts and a screen layout made for
 the handheld.
 
 It's built on [OpenLF2](https://github.com/OpenLF2/OpenLF2), an open-source remake of
-Little Fighter 2 v2.0a. OpenLF2 already runs on the Vita, but with the menus from the PC
-version. This edition gives it a proper Vita front end and fixes the problems that came up
-along the way.
+Little Fighter 2 v2.0a, the classic by Marti Wong and Starsky Wong. OpenLF2 already runs
+on the Vita, but with the menus from the PC version. This edition gives it a proper Vita
+front end and fixes the problems that came up along the way.
 
 <p align="center"><img src="docs/screenshots/vita-fight.jpg" alt="A widescreen fight in the Demo mode, with each fighter's face, HP and MP at the top" width="960"></p>
 
@@ -61,17 +67,3 @@ everyone who works on OpenLF2.
 
 Please report Vita Edition problems [here](https://github.com/danielv27/OpenLF2-Vita-Edition/issues)
 rather than to OpenLF2.
-
-## Credits and legal
-
-Little Fighter 2 was made by Marti Wong and Starsky Wong. Visit the
-[Little Fighter 2 website](https://www.lf2.net/en/intro.html), and support them with
-[Little Fighter 2 Remastered](https://www.lf2.net/), also on
-[Steam](https://store.steampowered.com/app/3249650/).
-
-OpenLF2 Vita Edition is MIT-licensed, like OpenLF2 ([LICENSE](LICENSE)). The license covers
-this project's code, not the original game or its art.
-
-Little Fighter 2, PlayStation Vita and the other names mentioned here belong to their
-owners and are used only to say what this is and what it runs on. This project isn't
-affiliated with or endorsed by them.
