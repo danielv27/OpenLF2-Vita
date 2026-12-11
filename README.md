@@ -31,14 +31,10 @@ You need a Vita that can run homebrew, and
 1. Download `openlf2.vpk` from the
    [Releases page](https://github.com/danielv27/OpenLF2-Vita-Edition/releases).
 2. Copy it to your Vita and install it with VitaShell.
-3. Start the game. The first time, it needs the original **Little Fighter 2 v2.0a
-   installer**, which holds the characters, stages and sounds. The game offers to download
-   it over Wi-Fi. You can also copy `LF2_v2.0a.exe` or `lf2_v20a_Setup.exe` to
-   `ux0:data/OpenLF2/` yourself.
+3. Start the game. The first time, it asks to download the original Little Fighter 2
+   (about 30 MB). Make sure Wi-Fi is on and choose **Yes**.
 
-None of the original game comes with this download. The game reads what it needs straight
-from the installer, so nothing else gets installed or unpacked. If you already have
-OpenLF2's own Vita build, this one replaces it and keeps your settings.
+If you already have OpenLF2's own Vita build, this one replaces it and keeps your settings.
 
 Something not working? [Open an issue](https://github.com/danielv27/OpenLF2-Vita-Edition/issues),
 and attach `ux0:data/OpenLF2/openlf2.log` if you can.
