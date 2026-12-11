@@ -12,9 +12,9 @@ Little Fighter 2 on your PS Vita, with menus, button prompts and a screen layout
 the handheld.
 
 It's built on [OpenLF2](https://github.com/OpenLF2/OpenLF2), an open-source remake of
-Little Fighter 2 v2.0a, the classic by Marti Wong and Starsky Wong. OpenLF2 already runs
-on the Vita, but with the menus from the PC version. This edition gives it a proper Vita
-front end and fixes the problems that came up along the way.
+Little Fighter 2 v2.0a, the classic by Marti Wong and Starsky Wong. This edition takes
+OpenLF2's Vita version further, with native button support, a new minimalistic HUD, a
+widescreen view, and other fixes and optimizations for the console.
 
 <p align="center"><img src="docs/screenshots/vita-fight.jpg" alt="A widescreen fight in the Demo mode, with each fighter's face, HP and MP at the top" width="960"></p>
 
