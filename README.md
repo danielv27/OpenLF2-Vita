@@ -17,23 +17,6 @@ along the way.
   <img src="docs/screenshots/vita-controls.jpg" alt="The Controls page with the Vita's buttons and the special-move inputs" width="49%">
 </p>
 
-## What's new on the Vita
-
-- You get around the menus with the D-pad, ✕ and ○. VS, Stage, Championship, Battle and
-  Demo are all on the home screen, along with Controls and Options.
-- Wherever the original says "Attack" or "Jump", you see the Vita's ✕, ○ and □ instead.
-  The Controls page shows the special moves with those buttons, and you change a button
-  by pressing the one you want.
-- Fights fill the whole widescreen display. Each fighter's face sits next to their HP and
-  MP bars at the top.
-- START pauses. Hold SELECT to speed a fight up, or press it on the pause screen to quit to
-  the menu.
-- The menu freeze is fixed ([OpenLF2#11](https://github.com/OpenLF2/OpenLF2/issues/11)).
-  The music plays, and starts right away instead of after about 25 seconds. Fighters load
-  faster, and the game runs at the highest speed the Vita allows.
-- A few extras the Vita can't keep up with are turned off: smooth motion, character
-  shading, shadows and rumble.
-
 ## Install
 
 You need a Vita that can run homebrew, and
@@ -53,20 +36,6 @@ OpenLF2's own Vita build, this one replaces it and keeps your settings.
 
 Something not working? [Open an issue](https://github.com/danielv27/OpenLF2-Vita-Edition/issues),
 and attach `ux0:data/OpenLF2/openlf2.log` if you can.
-
-## Controls
-
-| Button | In a fight | In the menus |
-| --- | --- | --- |
-| D-pad | Move (tap twice to run) | Choose |
-| ✕ | Attack | Select / Change |
-| ○ | Jump | Back |
-| □ | Defend | |
-| START | Pause | |
-| SELECT | Speed up (hold) | |
-
-You can move Attack, Jump and Defend to other buttons on the Controls page. Special moves
-are short button sequences like □ → forward → ✕, and every fighter has their own.
 
 ## Building it yourself
 
